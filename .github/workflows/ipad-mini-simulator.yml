@@ -1,0 +1,56 @@
+name: Boot iPad mini simulator
+
+on:
+  workflow_dispatch:
+
+jobs:
+  boot:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Find an available iPad mini
+        id: simulator
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          result = subprocess.run(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"],
+              check=True,
+              capture_output=True,
+              text=True,
+          )
+          devices = json.loads(result.stdout)["devices"]
+          matches = [
+              (runtime, device)
+              for runtime, runtime_devices in devices.items()
+              for device in runtime_devices
+              if device["name"].startswith("iPad mini")
+          ]
+          if not matches:
+              sys.exit("No available iPad mini simulator was found.")
+
+          runtime, device = matches[0]
+          print(f"Using {device['name']} ({runtime})")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"udid={device['udid']}\n")
+              output.write(f"name={device['name']}\n")
+          PY
+
+      - name: Boot simulator
+        run: xcrun simctl boot "${{ steps.simulator.outputs.udid }}"
+
+      - name: Wait for simulator and capture screen
+        run: |
+          xcrun simctl bootstatus "${{ steps.simulator.outputs.udid }}" -b
+          xcrun simctl io "${{ steps.simulator.outputs.udid }}" screenshot "$RUNNER_TEMP/ipad-mini.png"
+
+      - name: Upload simulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-mini-simulator
+          path: ${{ runner.temp }}/ipad-mini.png
+          if-no-files-found: error
